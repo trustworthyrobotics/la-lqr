@@ -152,6 +152,8 @@ stage_svd() {
     echo "=== [svd] partition SVD ==="
     [[ "$DRY_RUN" == "1" ]] || { echo "  /dev/shm:"; df -h /dev/shm | tail -n +2; }
     [[ "$DRY_RUN" == "1" ]] || mkdir -p "$SVD_DIR/logs"
+    local sketch_log="$SVD_DIR/logs/sketch.log" svd_log="$SVD_DIR/logs/svd.log"
+    [[ "$DRY_RUN" == "1" ]] && sketch_log=/dev/null svd_log=/dev/null
     local common_args=(
         --N "$N_PAIRS" --k-target "$K_TARGET" --p-over "$P_OVER"
         --partitions "$PARTITIONS" --num-layers "$NUM_LAYERS"
@@ -163,10 +165,10 @@ stage_svd() {
     )
     echo "--- sketch ($WORLD_SIZE GPU workers) ---"
     CUDA_VISIBLE_DEVICES="$GPUS" run python -u "$LALQR/run_partition_svd_shared.py" \
-        --mode sketch --world-size "$WORLD_SIZE" "${common_args[@]}" 2>&1 | tee "$SVD_DIR/logs/sketch.log"
+        --mode sketch --world-size "$WORLD_SIZE" "${common_args[@]}" 2>&1 | tee "$sketch_log"
     echo "--- finalize SVD on GPU ${GPU_ARR[0]} ---"
     CUDA_VISIBLE_DEVICES="${GPU_ARR[0]}" run python -u "$LALQR/run_partition_svd_shared.py" \
-        --mode svd --world-size "$WORLD_SIZE" "${common_args[@]}" 2>&1 | tee "$SVD_DIR/logs/svd.log"
+        --mode svd --world-size "$WORLD_SIZE" "${common_args[@]}" 2>&1 | tee "$svd_log"
 }
 
 require_svd() {
