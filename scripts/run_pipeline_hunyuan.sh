@@ -26,6 +26,10 @@
 #   N_PAIRS [20]  K_TARGET [64]  P_OVER [10]  PARTITIONS [0-8,9-17,18-26,27-35,36-44,45-53]
 #   WIDTH [848]  HEIGHT [480]  VIDEO_LENGTH [41]  SAMPLING_STEPS [4]  FLOW_SHIFT [9.0]  GUIDE_SCALE [1.0]
 #   SEED [42]  SKETCH_SEED [49239]
+#   COMPRESSED=1    single-timestep mode: stages 1-3 run the sampler for one step and the
+#                   lqr / baseline stages broadcast the resulting matrices over SAMPLING_STEPS
+#                   (lalqr/hunyuan/compressed/; the configuration behind the paper's
+#                   HunyuanVideo-1.5 results)
 #   PROMPT          a single prompt to steer (lqr / baseline)
 #   PROMPT_FILE     prompt file, one per line [BENCH_PROMPT_FILE from the category config]
 #   N_PROMPTS       only the first N prompts of PROMPT_FILE [-1 = all]
@@ -88,6 +92,20 @@ GUIDE_SCALE="${GUIDE_SCALE:-1.0}"
 FLOW_SHIFT="${FLOW_SHIFT:-9.0}"
 SEED="${SEED:-42}"
 SKETCH_SEED="${SKETCH_SEED:-49239}"
+COMPRESSED="${COMPRESSED:-0}"
+if [[ "$COMPRESSED" == "1" ]]; then
+    SVD_STEPS=1                           # identify V / A / B at a single sampling step
+    STAGE_DIR="$LALQR/compressed"
+    TAG_SUFFIX="_single"
+    LQR_STEP_ARGS=(--sampling-steps "$SAMPLING_STEPS")
+    MODE_DESC="compressed (stages 1-3 at 1 step, rollout $SAMPLING_STEPS steps)"
+else
+    SVD_STEPS="$SAMPLING_STEPS"
+    STAGE_DIR="$LALQR"
+    TAG_SUFFIX=""
+    LQR_STEP_ARGS=()
+    MODE_DESC="per-timestep (T=$SAMPLING_STEPS)"
+fi
 
 JAC_MODE="${JAC_MODE:-vjp}"
 V_DEVICE="${V_DEVICE:-cpu}"
@@ -112,7 +130,7 @@ H_TOK=$(( HEIGHT / 16 ))                     # VAE spatial stride 16, patch size
 W_TOK=$(( WIDTH / 16 ))
 P_TOK=$(( F_TOK * H_TOK * W_TOK ))
 ASPECT_RATIO="${WIDTH}:${HEIGHT}"
-RUN_TAG="${CONTRAST}_N${N_PAIRS}_k${K_TARGET}_p${P_OVER}_ws${WORLD_SIZE}_np${NUM_PARTS}"
+RUN_TAG="${CONTRAST}_N${N_PAIRS}_k${K_TARGET}_p${P_OVER}_ws${WORLD_SIZE}_np${NUM_PARTS}${TAG_SUFFIX}"
 SVD_DIR="${SVD_DIR:-$OUT_BASE/$RUN_TAG}"
 
 if [[ -n "$PROMPT" ]]; then
@@ -150,6 +168,7 @@ cat <<EOF
   model_path:     $HY_MODEL_PATH
   resolution:     ${WIDTH}x${HEIGHT}  frames=$VIDEO_LENGTH  steps=$SAMPLING_STEPS
   tokens:         F=$F_TOK H=$H_TOK W=$W_TOK P_tok=$P_TOK hidden=$HIDDEN
+  mode:           $MODE_DESC
   SVD:            N=$N_PAIRS k=$K_TARGET p=$P_OVER partitions=$PARTITIONS
   SVD dir:        $SVD_DIR
   LQR:            Q=$LQR_Q R=$LQR_R QF=$LQR_QF lambda=$LQR_LAMBDA
@@ -170,17 +189,17 @@ stage_svd() {
         --partitions "$PARTITIONS" --num-double "$NUM_DOUBLE" --num-single "$NUM_SINGLE"
         --p-tok "$P_TOK" --hidden "$HIDDEN"
         --aspect-ratio "$ASPECT_RATIO" --video-length "$VIDEO_LENGTH"
-        --sampling-steps "$SAMPLING_STEPS" --guide-scale "$GUIDE_SCALE" --flow-shift "$FLOW_SHIFT"
+        --sampling-steps "$SVD_STEPS" --guide-scale "$GUIDE_SCALE" --flow-shift "$FLOW_SHIFT"
         --pos-prompts "$POS_PROMPTS" --neg-prompts "$NEG_PROMPTS"
         --seed "$SEED" --sketch-seed "$SKETCH_SEED"
         --out-dir "$SVD_DIR" --model-path "$HY_MODEL_PATH"
         --svd-chunk 8000000
     )
     echo "--- sketch ($WORLD_SIZE GPU workers) ---"
-    CUDA_VISIBLE_DEVICES="$GPUS" run python -u "$LALQR/run_partition_svd_shared.py" \
+    CUDA_VISIBLE_DEVICES="$GPUS" run python -u "$STAGE_DIR/run_partition_svd_shared.py" \
         --mode sketch --world-size "$WORLD_SIZE" "${common_args[@]}" 2>&1 | tee "$sketch_log"
     echo "--- finalize SVD on GPU ${GPU_ARR[0]} ---"
-    CUDA_VISIBLE_DEVICES="${GPU_ARR[0]}" run python -u "$LALQR/run_partition_svd_shared.py" \
+    CUDA_VISIBLE_DEVICES="${GPU_ARR[0]}" run python -u "$STAGE_DIR/run_partition_svd_shared.py" \
         --mode svd --world-size "$WORLD_SIZE" "${common_args[@]}" 2>&1 | tee "$svd_log"
 }
 
@@ -191,7 +210,7 @@ require_svd() {
 stage_jac_full() {
     echo "=== [jac_full] within-step and across-step Jacobians ==="
     require_svd
-    run python -u "$LALQR/compute_jacobians_full.py" --gpus "$GPUS" --prompt "$JAC_PROMPT" \
+    run python -u "$STAGE_DIR/compute_jacobians_full.py" --gpus "$GPUS" --prompt "$JAC_PROMPT" \
         --mode "$JAC_MODE" --v-device "$V_DEVICE" --v-dtype "$V_DTYPE" \
         --svd-dir "$SVD_DIR" --model-path "$HY_MODEL_PATH"
 }
@@ -199,7 +218,7 @@ stage_jac_full() {
 stage_jac_text() {
     echo "=== [jac_text] text-input Jacobians ==="
     require_svd
-    run python -u "$LALQR/compute_jacobians_text.py" --gpus "$GPUS" --prompt "$JAC_PROMPT" \
+    run python -u "$STAGE_DIR/compute_jacobians_text.py" --gpus "$GPUS" --prompt "$JAC_PROMPT" \
         --mode "$JAC_MODE" --v-device "$V_DEVICE" --v-dtype "$V_DTYPE" \
         --svd-dir "$SVD_DIR" --model-path "$HY_MODEL_PATH"
 }
@@ -207,9 +226,9 @@ stage_jac_text() {
 stage_lqr() {
     echo "=== [lqr] LA-LQR steered generation ==="
     require_svd
-    run python -u "$LALQR/runall_lqr_text.py" --gpus "$GPUS" "${PROMPT_ARGS[@]}" --seed "$SEED" \
+    run python -u "$STAGE_DIR/runall_lqr_text.py" --gpus "$GPUS" "${PROMPT_ARGS[@]}" --seed "$SEED" \
         --q "$LQR_Q" --r "$LQR_R" --qf "$LQR_QF" --lambda "$LQR_LAMBDA" \
-        --apply-tokens "$LQR_APPLY_TOKENS" \
+        --apply-tokens "$LQR_APPLY_TOKENS" ${LQR_STEP_ARGS[@]+"${LQR_STEP_ARGS[@]}"} \
         --svd-dir "$SVD_DIR" --jac-prompt "$JAC_PROMPT" --jac-mode "$JAC_MODE" --jac-v-dtype "$V_DTYPE" \
         --model-path "$HY_MODEL_PATH"
 }
@@ -218,7 +237,7 @@ stage_baseline() {
     echo "=== [baseline] unsteered generation ==="
     require_svd
     run python -u "$LALQR/runall_baseline.py" --gpus "$GPUS" "${PROMPT_ARGS[@]}" --seed "$SEED" \
-        --svd-dir "$SVD_DIR" --model-path "$HY_MODEL_PATH"
+        --sampling-steps "$SAMPLING_STEPS" --svd-dir "$SVD_DIR" --model-path "$HY_MODEL_PATH"
 }
 
 for stage in svd jac_full jac_text lqr baseline; do

@@ -26,6 +26,9 @@
 #   N_PAIRS [20]  K_TARGET [64]  P_OVER [10]  PARTITIONS [0-13,14-27,28-39]
 #   SIZE [832*480]  FRAME_NUM [41]  SAMPLING_STEPS [4]  FLOW_SHIFT [5.0]  GUIDE_SCALE [1.0]
 #   SEED [42]  SKETCH_SEED [49239]
+#   COMPRESSED=1    single-timestep mode: stages 1-3 run the sampler for one step and the
+#                   lqr / baseline stages broadcast the resulting matrices over SAMPLING_STEPS
+#                   (same scripts; set WAN_AMBIENT_DETECTOR=1 to also use resident detector banks)
 #   PROMPT          a single prompt to steer (lqr / baseline)
 #   PROMPT_FILE     prompt file, one per line [BENCH_PROMPT_FILE from the category config]
 #   N_PROMPTS       only the first N prompts of PROMPT_FILE [-1 = all]
@@ -84,6 +87,16 @@ GUIDE_SCALE="${GUIDE_SCALE:-1.0}"
 FLOW_SHIFT="${FLOW_SHIFT:-5.0}"
 SEED="${SEED:-42}"
 SKETCH_SEED="${SKETCH_SEED:-49239}"
+COMPRESSED="${COMPRESSED:-0}"
+if [[ "$COMPRESSED" == "1" ]]; then
+    SVD_STEPS=1                           # identify V / A / B at a single sampling step
+    TAG_SUFFIX="_single"
+    MODE_DESC="compressed (stages 1-3 at 1 step, rollout $SAMPLING_STEPS steps)"
+else
+    SVD_STEPS="$SAMPLING_STEPS"
+    TAG_SUFFIX=""
+    MODE_DESC="per-timestep (T=$SAMPLING_STEPS)"
+fi
 
 JAC_MODE="${JAC_MODE:-vjp}"
 V_DEVICE="${V_DEVICE:-cpu}"
@@ -103,7 +116,7 @@ NEG_PROMPTS="$REPO_ROOT/prompts/contrastive/$CONTRAST/negative.json"
 IFS=',' read -r -a GPU_ARR <<< "$GPUS"
 WORLD_SIZE=${#GPU_ARR[@]}
 NUM_PARTS=$(awk -F, '{print NF}' <<<"$PARTITIONS")
-RUN_TAG="${CONTRAST}_N${N_PAIRS}_k${K_TARGET}_p${P_OVER}_ws${WORLD_SIZE}_np${NUM_PARTS}"
+RUN_TAG="${CONTRAST}_N${N_PAIRS}_k${K_TARGET}_p${P_OVER}_ws${WORLD_SIZE}_np${NUM_PARTS}${TAG_SUFFIX}"
 SVD_DIR="${SVD_DIR:-$OUT_BASE/$RUN_TAG}"
 
 if [[ -n "$PROMPT" ]]; then
@@ -139,6 +152,7 @@ cat <<EOF
   contrast pair:  $CONTRAST
   GPUs:           $GPUS   (world_size=$WORLD_SIZE)
   size:           $SIZE  frames=$FRAME_NUM  steps=$SAMPLING_STEPS  shift=$FLOW_SHIFT
+  mode:           $MODE_DESC
   SVD:            N=$N_PAIRS k=$K_TARGET p=$P_OVER partitions=$PARTITIONS
   SVD dir:        $SVD_DIR
   LQR:            Q=$LQR_Q R=$LQR_R QF=$LQR_QF lambda=$LQR_LAMBDA
@@ -158,7 +172,7 @@ stage_svd() {
         --N "$N_PAIRS" --k-target "$K_TARGET" --p-over "$P_OVER"
         --partitions "$PARTITIONS" --num-layers "$NUM_LAYERS"
         --size "$SIZE" --frame-num "$FRAME_NUM"
-        --sampling-steps "$SAMPLING_STEPS" --guide-scale "$GUIDE_SCALE" --flow-shift "$FLOW_SHIFT"
+        --sampling-steps "$SVD_STEPS" --guide-scale "$GUIDE_SCALE" --flow-shift "$FLOW_SHIFT"
         --pos-prompts "$POS_PROMPTS" --neg-prompts "$NEG_PROMPTS"
         --seed "$SEED" --sketch-seed "$SKETCH_SEED"
         --out-dir "$SVD_DIR"
@@ -194,7 +208,7 @@ stage_lqr() {
     require_svd
     run python -u "$LALQR/runall_lqr_text.py" --gpus "$GPUS" "${PROMPT_ARGS[@]}" --seed "$SEED" \
         --q "$LQR_Q" --r "$LQR_R" --qf "$LQR_QF" --lambda "$LQR_LAMBDA" \
-        --apply-tokens "$LQR_APPLY_TOKENS" \
+        --apply-tokens "$LQR_APPLY_TOKENS" --sampling-steps "$SAMPLING_STEPS" \
         --svd-dir "$SVD_DIR" --jac-prompt "$JAC_PROMPT" --jac-mode "$JAC_MODE" --jac-v-dtype "$V_DTYPE"
 }
 
@@ -202,7 +216,7 @@ stage_baseline() {
     echo "=== [baseline] unsteered generation ==="
     require_svd
     run python -u "$LALQR/runall_baseline.py" --gpus "$GPUS" "${PROMPT_ARGS[@]}" --seed "$SEED" \
-        --svd-dir "$SVD_DIR"
+        --sampling-steps "$SAMPLING_STEPS" --svd-dir "$SVD_DIR"
 }
 
 for stage in svd jac_full jac_text lqr baseline; do

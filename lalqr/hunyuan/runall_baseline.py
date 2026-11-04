@@ -107,6 +107,9 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument('--seed', type=int, default=42,
                    help='Diffusion seed forwarded to pipe(...), '
                         'overriding cfg["seed"]')
+    p.add_argument('--sampling-steps', type=int, default=-1,
+                   help='Rollout steps; -1 uses config.json sampling_steps '
+                        '(pass 4 for compressed single-step artifacts).')
     p.add_argument('--svd-dir', type=str, required=True,
         help='Read for config.json (sampling_steps, aspect_ratio, video_length, '
              'guide_scale, flow_shift, model_path); also defines the parent of '
@@ -145,6 +148,7 @@ def main_orchestrator(args: argparse.Namespace) -> int:
 
     extra_args = [
         '--seed', str(args.seed),
+        '--sampling-steps', str(args.sampling_steps),
         '--svd-dir', str(svd_dir),
         '--run-name', run_stem,
     ]
@@ -163,6 +167,7 @@ def main_orchestrator(args: argparse.Namespace) -> int:
                         if args.prompt_file else None),
         'n_prompts':   len(combos),
         'seed':        args.seed,
+        'sampling_steps': args.sampling_steps,
         'gpus':        gpus,
         'started_at':  started_at,
     }
@@ -206,7 +211,8 @@ def main_worker(args: argparse.Namespace) -> int:
 
     ASPECT_RATIO   = cfg.get('aspect_ratio', '848:480')
     VIDEO_LENGTH   = cfg.get('video_length', 41)
-    SAMPLING_STEPS = cfg['sampling_steps']
+    SAMPLING_STEPS = (args.sampling_steps if args.sampling_steps and args.sampling_steps > 0
+                      else cfg['sampling_steps'])
     GUIDE_SCALE    = cfg.get('guide_scale', 1.0)
     FLOW_SHIFT     = cfg.get('flow_shift', 9.0)
     FPS            = 16

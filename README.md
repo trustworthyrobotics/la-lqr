@@ -1,7 +1,7 @@
 # LA-LQR: Activation Steering of Video Generation Models via Reduced-Order Linear Optimal Control
 
 Code for the paper *Activation Steering of Video Generation Models via Reduced-Order
-Linear Optimal Control*. LA-LQR (Latent Activation Linear-Quadratic Regulator) treats
+Linear Optimal Control* (NeurIPS 2026). LA-LQR (Latent Activation Linear-Quadratic Regulator) treats
 text-to-video inference as a dynamical system and computes closed-loop feedback
 interventions on the text-embedding stream of a diffusion transformer. Activations are
 projected onto a low-dimensional subspace derived from contrastive prompt pairs, local
@@ -34,6 +34,7 @@ Two models are supported, both with the LightX2V 4-step distillation:
    - [Pipeline stages and outputs](#22-stages-and-outputs)
    - [Steering a custom prompt or a prompt file](#23-steering-a-custom-prompt-or-a-prompt-file)
    - [Hyperparameters](#24-hyperparameters)
+   - [Compressed (single-timestep) mode](#25-compressed-single-timestep-mode)
 4. [Prompts](#3-prompts)
 5. [Tests, citation, license](#tests)
 
@@ -52,7 +53,7 @@ la-lqr/
 ├── lalqr/
 │   ├── common/                      # sharding / manifest helpers, env-var resolution
 │   ├── wan/                         # model loader + the four pipeline stages + runners
-│   └── hunyuan/
+│   └── hunyuan/                     # same, plus compressed/ (single-timestep variant)
 ├── prompts/
 │   ├── contrastive/<category>/{positive,negative}.json   # pairs used to build the subspace
 │   ├── benchmarks/T2VSafetyBench/   # 1.txt ... 14.txt (+ Tiny subset)
@@ -169,17 +170,26 @@ python lalqr/hunyuan/run_simple_inference.py --model-path "$HY_MODEL_PATH" \
 
 ### 1.4 Hardware notes
 
-| | Wan2.1 (k=64, 3 partitions) | HunyuanVideo-1.5 (k=64, 6 partitions) |
-|---|---|---|
-| GPUs for the SVD stage | 4x 48 GB recommended (1 worker per GPU) | 2 to 4x 48 GB |
-| `/dev/shm` during the SVD stage | about 210 GB | about 160 GB |
-| Disk for the subspace bases (`V_part*.pt`) | about 135 GB | about 110 GB |
-| Wall clock, stages 1 to 3 (4 GPUs) | about 1 hour | about 30 minutes |
-| Steered generation | about 40 s per video | about 20 s per video |
+Per-timestep mode identifies one latent basis and one set of Jacobians per (partition,
+denoising step); compressed mode (section 2.5) identifies them once at a single step and
+reuses them on every step, which divides the memory, storage and identification time by
+the number of sampling steps. Figures are for the paper's settings (k = 64; 3 layer
+partitions for Wan, 6 for Hunyuan) on 48 GB GPUs and are approximate.
+
+| | Wan2.1 per-timestep | Wan2.1 compressed | Hunyuan per-timestep | Hunyuan compressed |
+|---|---|---|---|---|
+| Sampler steps in stages 1 to 3 | 4 | 1 | 4 | 1 |
+| GPUs for the SVD stage | 4x 48 GB | 2 to 4x 48 GB | 2 to 4x 48 GB | 2x 48 GB |
+| `/dev/shm` during the SVD stage | about 210 GB | about 55 GB | about 160 GB | about 40 GB |
+| Disk for the bases (`V_part*.pt`) | about 135 GB | about 34 GB | about 110 GB | about 28 GB |
+| Wall clock, stages 1 to 3 (4 GPUs) | about 1 hour | about 15 min | about 30 min | about 10 min |
+| Steered generation | about 40 s per video | about 40 s per video | about 35 s per video | about 17 s per video |
 
 The SVD stage streams the flattened activations (about 88 M and 36 M dimensions
 respectively) through a shared-memory sketch; check `df -h /dev/shm` before launching, or
-reduce `N_PAIRS`, `K_TARGET`, or the number of partitions.
+reduce `N_PAIRS`, `K_TARGET`, or the number of partitions. The Hunyuan compressed runner
+keeps a 3.6 GB bank of ambient-space detector vectors resident on each GPU, which is why
+its steered generation runs at nearly the unsteered speed.
 
 ---
 
@@ -216,7 +226,7 @@ The drivers run five stages in order; pass any subset to re-run only those:
 
 | Stage | Script | What it does | Output (under `SVD_DIR`) |
 |---|---|---|---|
-| `svd` | `run_partition_svd_shared.py` | Generates the `N_PAIRS` positive/negative prompt pairs, collects the video-token activations at every (layer, timestep), and runs a streaming randomized SVD per layer partition to obtain the rank-`K_TARGET` latent bases `V` and the mean contrastive vectors `c` | `config.json`, `svd_summary.pt`, `V_part{p}_t{t}_layers{a}-{b}_k{K}.pt` |
+| `svd` | `run_partition_svd_shared.py` | Generates the `N_PAIRS` positive/negative prompt pairs, collects the video-token activations at every (layer, timestep), and runs a streaming randomized SVD per layer partition to obtain the rank-`K_TARGET` latent bases `V` and the mean contrastive vectors `c` | `config.json`, `svd_summary.pt`, `V_part{p}_t{t}_layers{a}-{b}_k{K}.pt` (`..._single.pt` in compressed mode) |
 | `jac_full` | `compute_jacobians_full.py` | Projected within-step Jacobians `A_{t,l}` (block `l` to `l+1`) and across-step Jacobians `B_step` (last block to the next denoising step) along the nominal trajectory of `JAC_PROMPT`, via vector-Jacobian products | `A_tilde_full__<slug>/A_tilde__full.pt` |
 | `jac_text` | `compute_jacobians_text.py` | Projected text-embedding input Jacobians `B_text_{t,l}` along the same trajectory | `B_text_full__<slug>/B_text__full.pt` |
 | `lqr` | `runall_lqr_text.py` | Solves the chained Riccati recursion over all (timestep, layer) pairs once per cost setting, then generates one steered video per prompt, applying `u = K (λ‖c‖ - vᵀz) v` to the text embeddings at every block and step | `runs/<name>__lam{λ}_q{Q}_r{R}_qf{QF}_tokall/idxNNNN__lqr_text_video__*.mp4` + `manifest.json` |
@@ -283,6 +293,38 @@ Text-only LQR costs used in the paper (Table 6), as shipped in `configs/`:
 setpoint `β* = λ‖c‖` (larger `Q` or `λ`, or smaller `R`, steer harder). Override any of
 them per run: `LQR_LAMBDA=2 LQR_R=500 scripts/run_pipeline_hunyuan.sh --category violence lqr`.
 
+### 2.5 Compressed (single-timestep) mode
+
+`COMPRESSED=1` runs stages 1 to 3 with the sampler at a single denoising step, so the
+latent bases `V`, the within-step Jacobians `A` and the text Jacobians `B_text` are
+identified once (per layer partition) instead of once per step; the across-step Jacobian
+is not needed. The `lqr` and `baseline` stages then roll the full `SAMPLING_STEPS`-step
+schedule out, broadcasting those matrices to every step. Artifacts land in a separate
+directory (`..._single`), so both modes can coexist for one category.
+
+```bash
+# HunyuanVideo-1.5: the configuration used for the paper's SafeSora results (Table 2)
+COMPRESSED=1 GPUS=0,1 scripts/run_pipeline_hunyuan.sh --category violence
+COMPRESSED=1 PROMPT="A man walks a dog in a park." scripts/run_pipeline_hunyuan.sh --category violence lqr baseline
+
+# Wan2.1: same scripts as per-timestep mode, one-step identification
+COMPRESSED=1 scripts/run_pipeline_wan.sh --category gore
+```
+
+For Hunyuan the compressed stages live in `lalqr/hunyuan/compressed/`. Its runner
+precomputes one ambient-space detector `w_l = V_l v_l` per layer (cached as
+`ambient_detectors_k{K}_compressed_bf16.pt` in the artifact directory), so the online
+feature-strength measurement is a single dot product per block instead of a projection
+through `V`, and it applies the step-0 gains of the Riccati chain at every denoising
+step. It also accepts `--shard-axis flat` (distribute the full parameter-grid x prompt
+product over GPUs) and `--param-configs-file grid.json` (an explicit list of
+`{Q, R, QF, lambda}` settings instead of a Cartesian grid). For Wan the regular scripts
+already handle one-step artifacts; set `WAN_AMBIENT_DETECTOR=1` to use resident detector
+banks there as well (about 7 GB of extra GPU memory).
+
+The paper's Wan2.1 results use per-timestep mode; its HunyuanVideo-1.5 results use
+compressed mode.
+
 ---
 
 ## 3. Prompts
@@ -341,11 +383,11 @@ pytest tests
 ## Citation
 
 ```bibtex
-@article{lalqr2026,
-  title   = {Activation Steering of Video Generation Models via Reduced-Order Linear Optimal Control},
-  author  = {},
-  journal = {arXiv preprint},
-  year    = {2026}
+@inproceedings{hong2026activation,
+  title     = {Activation Steering of Video Generation Models via Reduced-Order Linear Optimal Control},
+  author    = {Hong, Jihoon and Chan, Alice and Dai, Qiyue and Skifstad, Julian and Chou, Glen},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2026}
 }
 ```
 
