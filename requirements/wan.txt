@@ -1,0 +1,25 @@
+# Python 3.11 environment for the Wan2.1-T2V-14B + lightx2v pipeline.
+# Install torch for your CUDA first (https://pytorch.org/get-started/locally/),
+# then `pip install -r requirements/wan.txt`. The `wan` package itself comes
+# from a clone of https://github.com/Wan-Video/Wan2.1 (set WAN_REPO).
+#
+# Versions in parentheses are the ones the paper's experiments were run with.
+torch>=2.4                 # (2.11.0)
+torchvision>=0.19          # (0.26.0)
+diffusers>=0.31            # (0.37.1)
+transformers>=4.49,<5      # (4.51.3)
+tokenizers>=0.20.3         # (0.21.4)
+accelerate>=1.1.1          # (1.13.0)
+huggingface_hub>=0.30      # (0.36.2)
+safetensors>=0.5           # (0.7.0)
+numpy>=1.23.5,<2           # (1.26.4)
+einops                     # (0.8.2)
+easydict                   # (1.13)
+ftfy                       # (6.3.1)
+dashscope                  # (1.25.17) imported by wan.utils; the prompt-extend API is not used
+imageio                    # (2.37.3)
+imageio-ffmpeg             # (0.6.0)
+opencv-python              # (4.11.0.86)
+tqdm
+# flash-attn is optional: Wan2.1 falls back to PyTorch SDPA when it is missing.
+# pip install flash-attn --no-build-isolation   # (2.8.3)

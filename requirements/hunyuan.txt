@@ -1,0 +1,24 @@
+# Python 3.11 environment for the HunyuanVideo-1.5 + lightx2v pipeline.
+# Install the upstream requirements first (they pin the versions HunyuanVideo-1.5
+# was tested with), then this file for the extras used by LA-LQR:
+#   pip install -r $HYV_REPO/requirements.txt
+#   pip install -r requirements/hunyuan.txt
+# The `hyvideo` package comes from a clone of
+# https://github.com/Tencent-Hunyuan/HunyuanVideo-1.5 (set HYV_REPO).
+#
+# Versions in parentheses are the ones the paper's experiments were run with.
+torch>=2.6                 # (2.8.0+cu128)
+diffusers>=0.35            # (0.38.0)
+transformers>=4.57         # (5.7.0)
+accelerate                 # (1.13.0)
+huggingface_hub            # (1.13.0)
+safetensors>=0.5.3         # (0.8.0)
+einops                     # (0.8.2)
+imageio                    # (2.37.3)
+imageio-ffmpeg             # (0.6.0)
+opencv-python              # (4.13.0)
+numpy                      # (2.4.4)
+loguru                     # (0.7.3)
+tqdm
+# HunyuanVideo-1.5 uses flash-attn for its attention kernels.
+# pip install flash-attn --no-build-isolation   # (2.8.3)
