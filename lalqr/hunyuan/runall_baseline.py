@@ -214,7 +214,7 @@ def main_worker(args: argparse.Namespace) -> int:
           f"aspect_ratio={ASPECT_RATIO}  video_length={VIDEO_LENGTH}  "
           f"guide_scale={GUIDE_SCALE}  flow_shift={FLOW_SHIFT}", flush=True)
 
-    # ----------------- Section 1.3: model loader (HY1.5) ---------------------
+    # ----------------- model loader (HY1.5) ---------------------
     setup_hf_env()
     ensure_upstream('hyvideo')
 

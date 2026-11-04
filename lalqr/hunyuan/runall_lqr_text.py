@@ -324,7 +324,7 @@ def main_worker(args: argparse.Namespace) -> int:
     tilde_v  = c_means / tilde_mu.unsqueeze(-1).clamp(min=1e-12)
     layer_to_part = summary['layer_to_part']
 
-    # ----------------- Section 1.3: model loader (HY1.5) ---------------------
+    # ----------------- model loader (HY1.5) ---------------------
     setup_hf_env()
     ensure_upstream('hyvideo')
 
@@ -377,7 +377,7 @@ def main_worker(args: argparse.Namespace) -> int:
         vid = einops.rearrange(vid, 'c f h w -> f h w c').cpu().numpy()
         imageio.mimwrite(str(path), vid, fps=fps)
 
-    # ----------------- Section 1.4: V cache ---------------------------------
+    # ----------------- V cache ---------------------------------
     V_DEVICE = DEVICE
     V_DTYPE  = torch.bfloat16
     MAX_GPU_PARTITIONS = 1
@@ -434,7 +434,7 @@ def main_worker(args: argparse.Namespace) -> int:
             _load_V_cpu(p_idx, t)
     V_for(partitions[0][0], 0)
 
-    # ----------------- Section 1.5 hooks (HY1.5) ----------------------------
+    # ----------------- hooks (HY1.5) ----------------------------
     state = {'pass_idx': -1, 'per_token_pending': None, 'n_active': None}
     in_ad = {'flag': False}
     u_norm_log: list = []

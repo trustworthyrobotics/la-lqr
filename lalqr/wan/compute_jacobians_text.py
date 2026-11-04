@@ -24,7 +24,7 @@ cross-attention text context. No contrastive prompts, no SVD on the text side
 -- the dynamics are linearized directly with respect to the mean-pooled text
 embedding. r_text = Q_dim = wan_cfg.dim.
 
-Total: T * L entries. The LQR notebook sources both within-step
+Total: T * L entries. The LQR runner sources both within-step
 (J_text[t, l_in+1]) and across-step (J_text[t+1, 0]) B-matrices from this
 single sweep.
 

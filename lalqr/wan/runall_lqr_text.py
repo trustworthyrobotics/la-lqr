@@ -409,7 +409,7 @@ def main_worker(args: argparse.Namespace) -> int:
     tilde_v  = c_means / tilde_mu.unsqueeze(-1).clamp(min=1e-12)
     layer_to_part = summary['layer_to_part']
 
-    # ----------------- Section 1.3: model loader ----------------------------
+    # ----------------- model loader ----------------------------
     setup_hf_env()
     _LIGHTX2V_DIR = str(Path(__file__).resolve().parent)
     ensure_upstream('wan')
@@ -452,7 +452,7 @@ def main_worker(args: argparse.Namespace) -> int:
     assert len(wan_t2v.model.blocks) == L
     gc.collect(); torch.cuda.empty_cache()
 
-    # ----------------- Section 1.4: V cache ---------------------------------
+    # ----------------- V cache ---------------------------------
     p_t, p_h, p_w               = wan_cfg.patch_size
     t_stride, h_stride, w_stride = wan_cfg.vae_stride
     W_px, H_px = SIZE_CONFIGS[SIZE]
@@ -573,7 +573,7 @@ def main_worker(args: argparse.Namespace) -> int:
         detector_bank.copy_(detector_banks_cpu[step_id], non_blocking=False)
         detector_state['step_id'] = step_id
 
-    # ----------------- Section 1.5 hooks (apply_tokens fixed for the whole
+    # ----------------- hooks (apply_tokens fixed for the whole
     # worker; LAMBDA fixed; n_active resets per prompt) --------------------
     state = {'pass_idx': -1, 'per_token_pending': None, 'n_active': None}
     in_ad = {'flag': False}

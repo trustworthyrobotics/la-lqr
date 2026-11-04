@@ -57,10 +57,9 @@ Two roles in one file:
     Early-stop on completed A_tilde is disabled in this mode so the full
     trajectory state is captured.
 
-The Jacobian routine itself (`projected_jacobian`) is the optimised version
-documented in `notebooks/compute_lfs.md` (V on CPU, lazy partition load,
-re-entrancy guard, batched final projection, row-major scratch, VJP with
-retain_graph). All optimisations from the notebook are applied here.
+The Jacobian routine itself (`projected_jacobian`) keeps V on CPU, loads
+partitions lazily, guards against hook re-entrancy, batches the final
+projection, uses row-major scratch buffers and VJPs with retain_graph.
 
 Differences from the Wan2.2 5B version:
   * Uses `wan.WanT2V` + `WAN_CONFIGS["t2v-1.3B"]` (text-only generation).
@@ -495,8 +494,8 @@ def run_worker(args: argparse.Namespace) -> int:
     log(f'V partitions this rank will touch: {needed_parts}')
 
     # ------------------------------------------------------------------
-    # Hook plumbing — same shape as notebook cell §7. The Jacobian routine
-    # is inlined below so this script is self-contained.
+    # Hook plumbing. The Jacobian routine is inlined below so this script
+    # is self-contained.
     # ------------------------------------------------------------------
     state   = {'pass_idx': -1}
     in_ad   = {'flag': False}
@@ -531,7 +530,7 @@ def run_worker(args: argparse.Namespace) -> int:
 
     def projected_jacobian(block_fn, z, V_in, V_out, mode='vjp',
                            verbose=True, log_every=25):
-        """V_out^T J(block_fn)(z) V_in — see notebooks/compute_lfs.md §6.4–§6.6.
+        """V_out^T J(block_fn)(z) V_in.
 
         The accumulator (G or M) and the final V projection are kept in fp32
         regardless of V's storage dtype. V_in/V_out can be bf16/fp16 to save
@@ -621,7 +620,7 @@ def run_worker(args: argparse.Namespace) -> int:
     def verify_projected_jacobian(block_fn, z, V_in, V_out, J_tilde,
                                   eps_list=(1.0, 1e-1, 1e-2, 1e-3),
                                   seed=0):
-        """Finite-difference check of J̃ = V_out^T J_block V_in (notebook §6.5)."""
+        """Finite-difference check of J̃ = V_out^T J_block V_in."""
         z_dev, z_dt = z.device, z.dtype
         r_in = V_in.shape[1]
         with torch.no_grad():

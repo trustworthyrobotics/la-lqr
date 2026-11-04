@@ -96,13 +96,13 @@ def render_apply_tokens_for_filename(apply_tokens: list[int]) -> str:
 
 
 def render_prompt_for_filename(prompt: str) -> str:
-    """First 20 chars with spaces -> underscores. Matches the notebook scheme."""
+    """First 20 chars with spaces -> underscores."""
     return prompt[:20].replace(' ', '_')
 
 
 def render_csv_floats(x: float) -> str:
-    """Render a single float using Python's default %g (matches the notebook
-    scheme: '1' for 1.0, '10.5' for 10.5, '1e+06' for 1e6).
+    """Render a single float using Python's default %g
+    ('1' for 1.0, '10.5' for 10.5, '1e+06' for 1e6).
     """
     return f'{x:g}'
 
@@ -110,7 +110,7 @@ def render_csv_floats(x: float) -> str:
 def build_video_filename(
     prompt: str, Q: float, R: float, QF: float, lambda_: float,
 ) -> str:
-    """Filename for the activation-only sweep. Matches the run_lqr notebook."""
+    """Filename for the activation-only (video-token) steering variant."""
     return (
         f'lqr_video_chained__{render_prompt_for_filename(prompt)}__'
         f'lam{lambda_:.2f}__q{render_csv_floats(Q)}_r{render_csv_floats(R)}'
@@ -122,7 +122,7 @@ def build_text_filename(
     prompt: str, Q: float, R: float, QF: float, lambda_: float,
     apply_tokens: list[int],
 ) -> str:
-    """Filename for the text sweep. Matches the run_lqr_text notebook."""
+    """Filename for the text-embedding steering variant."""
     return (
         f'lqr_text_video__{render_prompt_for_filename(prompt)}__'
         f'tokens{render_apply_tokens_for_filename(apply_tokens)}__'
@@ -135,7 +135,7 @@ def build_combined_filename(
     prompt: str, Q: float, R_act: float, R_text: float, QF: float,
     lambda_: float, apply_tokens: list[int],
 ) -> str:
-    """Filename for the stacked act+text sweep. Matches the run_lqr_video_text notebook."""
+    """Filename for the stacked video-token + text-embedding steering variant."""
     return (
         f'lqr_video_text_video__{render_prompt_for_filename(prompt)}__'
         f'tokens{render_apply_tokens_for_filename(apply_tokens)}__'
