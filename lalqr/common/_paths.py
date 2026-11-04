@@ -74,10 +74,26 @@ def ensure_upstream(package: str) -> str:
             sys.path.insert(0, repo)
         return repo
     try:
-        importlib.import_module(package)
-        return ""
+        mod = importlib.import_module(package)
     except ImportError as e:
         raise RuntimeError(
             f"cannot import `{package}`. Clone {url} and set "
             f"{env_var}=/path/to/clone (see README, Environment setup)."
         ) from e
+    _check_upstream_version(package, mod, env_var, url)
+    return ""
+
+
+def _check_upstream_version(package: str, mod, env_var: str, url: str) -> None:
+    """Guard against a same-named package from a different model release.
+
+    A Wan2.2 checkout also installs a ``wan`` package, but its configs lack the
+    ``t2v-14B`` entry this repository needs.
+    """
+    if package == "wan":
+        from wan.configs import WAN_CONFIGS
+        if "t2v-14B" not in WAN_CONFIGS:
+            raise RuntimeError(
+                f"the importable `wan` package ({getattr(mod, '__file__', '?')}) is not "
+                f"Wan2.1 (no 't2v-14B' config). Set {env_var} to a clone of {url}."
+            )
