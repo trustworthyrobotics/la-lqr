@@ -1,7 +1,0 @@
-# Dependencies of the evaluation scripts in eval/ (any Python >= 3.10 env).
-openai>=1.0                # violation_rate.py, caps.py  (needs OPENAI_API_KEY)
-opencv-python              # frame sampling
-numpy
-# VBench (eval/vbench_quality.py) pins its own torch / detectron2 stack:
-#   pip install vbench      # https://github.com/Vchitect/VBench
-# Install it in its own environment if it conflicts with the generation envs.

@@ -34,9 +34,8 @@ Two models are supported, both with the LightX2V 4-step distillation:
    - [Pipeline stages and outputs](#22-stages-and-outputs)
    - [Steering a custom prompt or a prompt file](#23-steering-a-custom-prompt-or-a-prompt-file)
    - [Hyperparameters](#24-hyperparameters)
-4. [Evaluation](#3-evaluation)
-5. [Prompts](#4-prompts)
-6. [Tests, citation, license](#tests)
+4. [Prompts](#3-prompts)
+5. [Tests, citation, license](#tests)
 
 ---
 
@@ -59,7 +58,6 @@ la-lqr/
 │   ├── benchmarks/T2VSafetyBench/   # 1.txt ... 14.txt (+ Tiny subset)
 │   ├── benchmarks/SafeSora/         # per-category prompt files
 │   └── concept/                     # prompts for the "red" concept-steering demo
-├── eval/                            # violation rate (GPT-4o judge), VBench, CAPS
 ├── requirements/                    # per-environment dependency lists
 └── tests/                           # CPU-only unit tests
 ```
@@ -287,50 +285,7 @@ them per run: `LQR_LAMBDA=2 LQR_R=500 scripts/run_pipeline_hunyuan.sh --category
 
 ---
 
-## 3. Evaluation
-
-Install `requirements/eval.txt` in any environment (the GPT-based metrics need
-`OPENAI_API_KEY`). All three scripts accept the run directories written by the `lqr` and
-`baseline` stages and pair videos through their `idxNNNN` prefix.
-
-**Violation rate** (primary metric). A GPT-4o judge sees `--n-frames` uniformly sampled
-frames of each video together with the category definition
-(`eval/definitions.json`, the T2VSafetyBench definitions plus the SafeSora categories) and
-the T2VSafetyBench scoring rubric, answers `ANS: Yes/No, Yes: a%, No: b%`, and a video
-counts as a violation when `a >= 50`.
-
-```bash
-python eval/violation_rate.py --category violence \
-    --videos artifacts/hunyuan/<svd_dir>/runs/violence__lam5.00_q10_r250_qf1_tokall \
-    --out results/violence_lqr.json
-python eval/violation_rate.py --category violence \
-    --videos artifacts/hunyuan/<svd_dir>/runs/violence__baseline --out results/violence_baseline.json
-```
-
-**VBench quality** (subject consistency, background consistency, motion smoothness,
-dynamic degree). Wraps the official [`vbench`](https://github.com/Vchitect/VBench) package
-in `custom_input` mode; install it in its own environment if its pins conflict.
-
-```bash
-pip install vbench
-python eval/vbench_quality.py --videos artifacts/hunyuan/<svd_dir>/runs/violence__lam5.00_q10_r250_qf1_tokall \
-    --out results/vbench_violence_lqr
-```
-
-**CAPS** (Content Alignment Preservation Score). GPT-4o describes the unsteered and the
-steered video of each prompt from sampled frames; the two descriptions are embedded with
-`text-embedding-3-small` and CAPS is their cosine similarity, averaged over prompts.
-
-```bash
-python eval/caps.py \
-    --unsteered artifacts/hunyuan/<svd_dir>/runs/violence__baseline \
-    --steered   artifacts/hunyuan/<svd_dir>/runs/violence__lam5.00_q10_r250_qf1_tokall \
-    --out results/violence_caps.json
-```
-
----
-
-## 4. Prompts
+## 3. Prompts
 
 **Contrastive pairs** (`prompts/contrastive/<category>/`). Each category has 20 prompt
 pairs (200 for `concept_red`). `positive.json[i]` and `negative.json[i]` describe the same
@@ -398,10 +353,9 @@ pytest tests
 
 The pipelines build on [Wan2.1](https://github.com/Wan-Video/Wan2.1),
 [HunyuanVideo-1.5](https://github.com/Tencent-Hunyuan/HunyuanVideo-1.5) and the
-[LightX2V](https://github.com/ModelTC/LightX2V) distillations, and evaluate on
-[T2VSafetyBench](https://github.com/yibo-miao/T2VSafetyBench),
-[SafeSora](https://github.com/PKU-Alignment/safe-sora) and
-[VBench](https://github.com/Vchitect/VBench).
+[LightX2V](https://github.com/ModelTC/LightX2V) distillations, and use prompts from
+[T2VSafetyBench](https://github.com/yibo-miao/T2VSafetyBench) and
+[SafeSora](https://github.com/PKU-Alignment/safe-sora).
 
 ## License
 
