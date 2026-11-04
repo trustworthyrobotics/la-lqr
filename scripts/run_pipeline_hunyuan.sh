@@ -162,7 +162,7 @@ EOF
 stage_svd() {
     echo "=== [svd] partition SVD ==="
     [[ "$DRY_RUN" == "1" ]] || { echo "  /dev/shm:"; df -h /dev/shm | tail -n +2; }
-    mkdir -p "$SVD_DIR/logs"
+    [[ "$DRY_RUN" == "1" ]] || mkdir -p "$SVD_DIR/logs"
     local common_args=(
         --N "$N_PAIRS" --k-target "$K_TARGET" --p-over "$P_OVER"
         --partitions "$PARTITIONS" --num-double "$NUM_DOUBLE" --num-single "$NUM_SINGLE"

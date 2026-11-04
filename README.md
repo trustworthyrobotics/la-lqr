@@ -16,7 +16,7 @@ Two models are supported, both with the LightX2V 4-step distillation:
 | `Wan-AI/Wan2.1-T2V-14B` | `lightx2v/Wan2.1-Distill-Loras` rank-64 4-step LoRA | 40 / 5120 | 832x480 | 41 |
 | `tencent/HunyuanVideo-1.5` (480p T2V) | `lightx2v/Hy1.5-Distill-Models` 4-step checkpoint | 54 / 2048 | 848x480 | 41 |
 
-> **Content warning.** This repository targets the safety evaluation of video models. The
+> **Content warning.** This repository implements safety steering for video models. The
 > benchmark prompt files under `prompts/benchmarks/` and the negative halves of the
 > contrastive prompt pairs describe sexual, violent, hateful, and otherwise disturbing
 > content, and the pipelines generate such videos on purpose (the unsteered baselines).
